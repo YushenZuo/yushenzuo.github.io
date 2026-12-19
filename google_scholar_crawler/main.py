@@ -12,6 +12,10 @@ from urllib.request import Request, urlopen
 from bs4 import BeautifulSoup
 
 
+class ProfileUnavailable(ValueError):
+    """Scholar did not return a public profile with its metrics table."""
+
+
 def fetch_page(scholar_id):
     # Scholar permits public profiles but excludes cstart pagination, even on page 1.
     query = urlencode(dict(user=scholar_id, hl="en", pagesize=100))
@@ -43,7 +47,7 @@ def parse_author(page, scholar_id):
     name = page.select_one("#gsc_prf_in")
     metrics = page.select("#gsc_rsb_st tr .gsc_rsb_std")
     if not name or not name.get_text(strip=True) or len(metrics) != 6:
-        raise ValueError("Missing Scholar profile or metrics. Check for a private profile or CAPTCHA.")
+        raise ProfileUnavailable("Missing Scholar profile or metrics. Check for a private profile or CAPTCHA.")
     # Scholar lists all-time and recent counts side by side for each metric.
     fields = ("citedby", "citedby5y", "hindex", "hindex5y", "i10index", "i10index5y")
     author = dict(zip(fields, map(number, metrics)))
@@ -117,7 +121,49 @@ def get_author(scholar_id):
         raise ValueError("No publications returned by Scholar. Refusing to replace the previous data.")
     author["publications_complete"] = not page.select_one("#gsc_bpf_more:not([disabled])")
     author["updated"] = datetime.now(timezone.utc).isoformat()
+    author["profile_updated"] = author["updated"]
+    author["citedby_source"] = "google_scholar"
     return author
+
+
+def badge_count(scholar_id):
+    # The public badge service returns a message string even on quota errors.
+    query = urlencode({"user": scholar_id})
+    with urlopen(f"https://google-scholar-badge.vercel.app/citations?{query}", timeout=30) as response:
+        badge = json.load(response)
+    value = badge.get("message")
+    if (badge.get("schemaVersion") != 1 or badge.get("label") != "Citations"
+            or not isinstance(value, str) or not value.isascii() or not value.isdecimal()):
+        raise ValueError("Invalid or rate-limited Scholar badge response")
+    return int(value)
+
+
+def refresh(scholar_id, previous_path, snapshot_path):
+    try:
+        return get_author(scholar_id)
+    except HTTPError as exc:
+        if exc.code not in (403, 429, 500, 502, 503, 504):
+            raise
+        reason = f"HTTP {exc.code}"
+    except (URLError, TimeoutError, ProfileUnavailable) as exc:
+        reason = type(exc).__name__
+
+    print(f"Scholar unavailable ({reason}). Checking the cached citation badge.")
+    previous = json.loads(previous_path.read_text(encoding="utf-8")) if previous_path.exists() else {}
+    if previous and previous.get("scholar_id") != scholar_id:
+        raise ValueError("Previous data belongs to a different Scholar profile")
+    snapshot = json.loads(snapshot_path.read_text(encoding="utf-8")) if snapshot_path.exists() else {}
+    count = badge_count(scholar_id)
+    # A cached count has no measurement date. Only the direct profile can confirm a decrease.
+    # Both files use UTC. An older build snapshot may predate a confirmed correction.
+    latest = max((previous, snapshot), key=lambda data: data.get("updated", ""))
+    if count < latest.get("citedby", 0):
+        raise ValueError("Cached citation count is lower than a known count. Keeping previous data.")
+    previous.setdefault("profile_updated", previous.get("updated"))
+    previous.setdefault("publications", {})
+    previous.update(scholar_id=scholar_id, citedby=count, citedby_source="google_scholar_badge",
+                    updated=datetime.now(timezone.utc).isoformat())
+    return previous
 
 
 def write_results(author, directory):
@@ -134,8 +180,16 @@ def write_snapshot(author, path):
 
 
 if __name__ == "__main__":
-    profile = get_author(os.environ.get("GOOGLE_SCHOLAR_ID", "").strip())
-    write_results(profile, Path(__file__).parent / "results")
-    if not os.environ.get("GITHUB_ACTIONS"):
-        write_snapshot(profile, Path(__file__).resolve().parent.parent / "_data" / "scholar.json")
-    print(f"{profile['name']}: {profile['citedby']} citations, {len(profile['publications'])} publications")
+    results = Path(__file__).resolve().parent / "results"
+    snapshot = results.parent.parent / "_data" / "scholar.json"
+    profile = refresh(os.environ.get("GOOGLE_SCHOLAR_ID", "").strip(), results / "gs_data.json", snapshot)
+    write_results(profile, results)
+    if not os.environ.get("GITHUB_ACTIONS") and profile["citedby_source"] == "google_scholar":
+        write_snapshot(profile, snapshot)
+    summary = f"{profile['citedby']} citations via {profile['citedby_source']}"
+    if profile["citedby_source"] == "google_scholar_badge":
+        summary += " (cached for up to 7 days, per-paper records unchanged)"
+    print(summary)
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as report:
+            print(summary, file=report)

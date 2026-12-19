@@ -39,6 +39,8 @@ AcadHomepage
     1. 在你的谷歌学术引用页面的url里找到你的谷歌学术ID：例如，在url https://scholar.google.com/citations?user=SCHOLAR_ID 中，`SCHOLAR_ID`部分即为你的谷歌学术ID。
     1. 在github本仓库页面的`Settings -> Secrets -> Actions -> New repository secret`中，添加`GOOGLE_SCHOLAR_ID`变量：`name=GOOGLE_SCHOLAR_ID`、`value=SCHOLAR_ID`。
     1. 打开 **Actions → Get Citation Data**，如已停用，先点击 **Enable workflow**。选择默认分支并点击 **Run workflow** 可立即更新。此后每天北京时间 16:23 定时运行，成功时将 `gs_data.json` 和徽章数据 `gs_data_shieldsio.json` 写入 `google-scholar-stats` 分支。如果引用数停止更新，请查看最近一次运行记录，并确认工作流是否因[公开仓库连续 60 天无活动而被停用](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows)。
+
+       每次运行先读取谷歌学术。遇到访问受限或超时，工作流会用公开的学者 ID 向 [google-scholar-badge](https://github.com/dexhunter/google-scholar-badge) 查询总引用数。该服务可能缓存 7 天。运行摘要和 `citedby_source` 会标明来源。使用缓存时，`updated` 记录本次查询时间，`profile_updated` 和逐篇数据保持不变。缓存值无效或低于最近一次已知数值时，工作流保留原文件。
 1. 使用 [favicon-generator](https://redketchup.io/favicon-generator)生成favicon（网页icon文件），并下载所有文件到`REPO/images`。
 1. 修改主页配置文件[_config.yml](../_config.yml):
     1. `title`: 主页标题

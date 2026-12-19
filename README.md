@@ -37,6 +37,8 @@ Some examples:
     1. Find your google scholar ID in the url of your google scholar page (e.g., https://scholar.google.com/citations?user=SCHOLAR_ID), where `SCHOLAR_ID` is your google scholar ID.
     1. Set GOOGLE_SCHOLAR_ID variable to your google scholar ID in `Settings -> Secrets -> Actions -> New repository secret` of the REPO website with `name=GOOGLE_SCHOLAR_ID` and `value=SCHOLAR_ID`.
     1. Open **Actions → Get Citation Data**, enable the workflow if necessary, and select **Run workflow** on the default branch. It also runs daily at 08:23 UTC. A successful run publishes `gs_data.json` and `gs_data_shieldsio.json` to `google-scholar-stats`. If updates stop, check the latest run and whether GitHub has [disabled the schedule after 60 days of inactivity](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows).
+
+       Each run checks Scholar first. If access is blocked or times out, it sends the public profile ID to [google-scholar-badge](https://github.com/dexhunter/google-scholar-badge) for the total only. The service can cache counts for seven days. The run summary and `citedby_source` identify the source. On fallback, `updated` records the check time while `profile_updated` and per-paper data stay unchanged. Invalid or lower cached counts leave the published files untouched.
 1. Generate favicon using [favicon-generator](https://redketchup.io/favicon-generator) and download all generated files to `REPO/images`.
 1. Modify the configuration of your homepage `_config.yml`:
     1. `title`: the title of your homepage

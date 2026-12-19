@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -71,3 +72,73 @@ class ScholarTests(unittest.TestCase):
             main.fetch_page("user")
         self.assertEqual(error.exception.code, 429)
         sleep.assert_called_once_with(5)
+
+
+class RefreshTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.previous = Path(tmp.name) / "gs_data.json"
+        self.snapshot = Path(tmp.name) / "scholar.json"
+        self.profile = {"scholar_id": "user", "updated": "2026-09-04T14:00:00+00:00", "citedby": 416,
+                        "publications": {"user:paper": {"num_citations": 10}}}
+        self.previous.write_text(json.dumps(self.profile))
+        self.snapshot.write_text(json.dumps({"citedby": 534, "updated": "2026-12-01T14:00:00+00:00"}))
+
+    def refresh(self):
+        return main.refresh("user", self.previous, self.snapshot)
+
+    @patch("main.badge_count")
+    @patch("main.fetch_page", return_value=profile("530"))
+    def test_direct_profile_wins_even_after_a_decrease(self, fetch, badge):
+        data = self.refresh()
+        self.assertEqual(data["citedby"], 530)
+        self.assertEqual(data["citedby_source"], "google_scholar")
+        self.assertEqual(data["profile_updated"], data["updated"])
+        badge.assert_not_called()
+
+    @patch("main.fetch_page", side_effect=TimeoutError)
+    @patch("main.badge_count", return_value=535)
+    def test_newer_published_total_takes_precedence_over_snapshot(self, badge, fetch):
+        self.previous.write_text(json.dumps(dict(self.profile, citedby=541, updated="2026-12-02T00:00:00+00:00")))
+        with self.assertRaisesRegex(ValueError, "lower"):
+            self.refresh()
+        self.assertEqual(json.loads(self.previous.read_text())["citedby"], 541)
+
+    @patch("main.fetch_page", side_effect=HTTPError("", 429, "", {}, None))
+    @patch("main.badge_count", return_value=535)
+    def test_first_badge_cannot_claim_a_profile_refresh(self, badge, fetch):
+        self.previous.unlink()
+        data = self.refresh()
+        self.assertEqual(data["citedby"], 535)
+        self.assertIsNone(data["profile_updated"])
+        self.assertEqual(data["publications"], {})
+
+    @patch("main.urlopen")
+    def test_forbidden_then_badge_preserves_papers_and_profile_date(self, urlopen):
+        for count in ("534", "537"):
+            badge = {"schemaVersion": 1, "label": "Citations", "message": count}
+            urlopen.side_effect = [HTTPError("", 403, "", {}, None), BytesIO(json.dumps(badge).encode())]
+            data = self.refresh()
+            self.assertEqual(data["citedby"], int(count))
+            self.assertEqual(data["citedby_source"], "google_scholar_badge")
+            self.assertEqual(data["profile_updated"], self.profile["updated"])
+            self.assertEqual(data["publications"], self.profile["publications"])
+            main.write_results(data, self.previous.parent)
+            self.assertEqual(json.loads((self.previous.parent / "gs_data_shieldsio.json").read_text())["message"], count)
+
+    @patch("main.fetch_page", return_value="<title>Sorry...</title>")
+    @patch("main.urlopen")
+    def test_reject_invalid_or_stale_badge(self, urlopen, fetch):
+        for message in ("Rate limit", "not found", "0", "416", "53x", "-10"):
+            with self.subTest(message=message), self.assertRaises(ValueError):
+                badge = {"schemaVersion": 1, "label": "Citations", "message": message}
+                urlopen.return_value = BytesIO(json.dumps(badge).encode())
+                self.refresh()
+        self.assertEqual(json.loads(self.previous.read_text()), self.profile)
+
+    @patch("main.fetch_page", side_effect=TimeoutError)
+    def test_reject_mismatched_profile(self, fetch):
+        self.previous.write_text(json.dumps(dict(self.profile, scholar_id="other")))
+        with self.assertRaisesRegex(ValueError, "different Scholar profile"):
+            self.refresh()
