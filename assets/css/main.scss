@@ -54,6 +54,29 @@
 @import "vendor/magnific-popup/magnific-popup";
 @import "print";
 
+.scholar-badge {
+    display: inline-flex;
+    align-items: center;
+    vertical-align: middle;
+    overflow: hidden;
+    border-radius: 3px;
+    color: #333;
+    background: #f6f6f6;
+    font: 11px/20px Verdana, sans-serif;
+
+    .ai {
+        color: #4285f4;
+        font-size: 14px;
+        margin: 0 4px;
+    }
+
+    #total_cit {
+        background: #9cf;
+        padding: 0 5px;
+        margin-left: 5px;
+    }
+}
+
 .paper-box {
     display: flex;
     justify-content: left;
@@ -178,6 +201,10 @@ h1:before,
     position: relative;
     margin-left: 0;
     margin-top: 0;
+}
+
+.badge-aaai {
+    background-color: rgba(128, 34, 57, 0.9);
 }
 
 .badge-neurips {

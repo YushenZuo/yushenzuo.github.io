@@ -1,19 +1,28 @@
 <script>
     $(document).ready(function () {
+        const total = document.getElementById('total_cit');
+        const papers = document.querySelectorAll('.show_paper_citations[data]');
+        if (!total && !papers.length) return;
+
         {% if site.google_scholar_stats_use_cdn %}
-        var gsDataBaseUrl = 'https://cdn.jsdelivr.net/gh/{{ site.repository }}@'
+        const gsDataBaseUrl = 'https://cdn.jsdelivr.net/gh/{{ site.repository }}@';
         {% else %}
-        var gsDataBaseUrl = 'https://raw.githubusercontent.com/{{ site.repository }}/'
+        const gsDataBaseUrl = 'https://raw.githubusercontent.com/{{ site.repository }}/';
         {% endif %}
         $.getJSON(gsDataBaseUrl + "google-scholar-stats/gs_data.json", function (data) {
-            var totalCitation = data['citedby']
-            document.getElementById('total_cit').innerHTML = totalCitation;
-            var citationEles = document.getElementsByClassName('show_paper_citations')
-            Array.prototype.forEach.call(citationEles, element => {
-                var paperId = element.getAttribute('data')
-                var numCitations = data['publications'][paperId]['num_citations']
-                element.innerHTML = '| Citations: ' + numCitations;
+            // A cached response can predate the snapshot rendered by Jekyll.
+            if (total && Number.isInteger(data.citedby) && data.citedby >= 0) {
+                const snapshot = total.dataset.updated;
+                if (!snapshot || Date.parse(data.updated) > Date.parse(snapshot)) {
+                    total.textContent = data.citedby;
+                }
+            }
+            papers.forEach(element => {
+                const paper = data.publications?.[element.getAttribute('data')];
+                if (paper?.num_citations != null) {
+                    element.textContent = '| Citations: ' + paper.num_citations;
+                }
             });
         });
-    })
+    });
 </script>
