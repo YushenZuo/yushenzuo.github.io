@@ -1,5 +1,5 @@
 <script>
-    $(document).ready(function () {
+    document.addEventListener('DOMContentLoaded', async () => {
         const total = document.getElementById('total_cit');
         const papers = document.querySelectorAll('.show_paper_citations[data]');
         if (!total && !papers.length) return;
@@ -9,20 +9,27 @@
         {% else %}
         const gsDataBaseUrl = 'https://raw.githubusercontent.com/{{ site.repository }}/';
         {% endif %}
-        $.getJSON(gsDataBaseUrl + "google-scholar-stats/gs_data.json", function (data) {
-            // A cached response can predate the snapshot rendered by Jekyll.
-            if (total && Number.isInteger(data.citedby) && data.citedby >= 0) {
-                const snapshot = total.dataset.updated;
-                if (!snapshot || Date.parse(data.updated) > Date.parse(snapshot)) {
-                    total.textContent = data.citedby;
-                }
+        // Revalidate on each visit. The CDN otherwise allows a week of browser caching.
+        let data;
+        try {
+            const response = await fetch(gsDataBaseUrl + 'google-scholar-stats/gs_data.json', {cache: 'no-cache'});
+            if (!response.ok) return;
+            data = await response.json();
+        } catch {
+            return; // Keep the Jekyll snapshot when offline or given invalid JSON.
+        }
+        if (!data) return;
+        if (total && Number.isInteger(data.citedby) && data.citedby >= 0) {
+            const snapshot = total.dataset.updated;
+            if (!snapshot || Date.parse(data.updated) > Date.parse(snapshot)) {
+                total.textContent = data.citedby;
             }
-            papers.forEach(element => {
-                const paper = data.publications?.[element.getAttribute('data')];
-                if (paper?.num_citations != null) {
-                    element.textContent = '| Citations: ' + paper.num_citations;
-                }
-            });
+        }
+        papers.forEach(element => {
+            const paper = data.publications?.[element.getAttribute('data')];
+            if (paper?.num_citations != null) {
+                element.textContent = '| Citations: ' + paper.num_citations;
+            }
         });
     });
 </script>
