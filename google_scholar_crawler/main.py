@@ -7,16 +7,21 @@ from datetime import datetime, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from bs4 import BeautifulSoup
 
 
-def fetch_page(scholar_id, start):
-    query = urlencode(dict(user=scholar_id, hl="en", pagesize=100, cstart=start))
+def fetch_page(scholar_id):
+    # Scholar permits public profiles but excludes cstart pagination, even on page 1.
+    query = urlencode(dict(user=scholar_id, hl="en", pagesize=100))
+    request = Request(
+        f"https://scholar.google.com/citations?{query}",
+        headers={"User-Agent": "YushenZuoHomepage/1.0 (+https://yushenzuo.github.io/)"},
+    )
     for attempt in range(3):
         try:
-            with urlopen(f"https://scholar.google.com/citations?{query}", timeout=25) as response:
+            with urlopen(request, timeout=25) as response:
                 return response.read().decode(response.headers.get_content_charset() or "utf-8")
         except HTTPError as exc:
             if exc.code not in (500, 502, 503, 504) or attempt == 2:
@@ -99,21 +104,18 @@ def parse_publication(row, scholar_id):
 def get_author(scholar_id):
     if not scholar_id:
         raise ValueError("Set GOOGLE_SCHOLAR_ID to your public Google Scholar profile ID")
-    page = BeautifulSoup(fetch_page(scholar_id, 0), "html.parser")
+    page = BeautifulSoup(fetch_page(scholar_id), "html.parser")
     author = parse_author(page, scholar_id)
-    while True:
-        rows = page.select("tr.gsc_a_tr")
-        if not rows:
-            raise ValueError("No publications returned by Scholar. Refusing to replace the previous data.")
-        for row in rows:
-            paper = parse_publication(row, scholar_id)
-            key = paper["author_pub_id"]
-            if key in author["publications"]:
-                raise ValueError("Duplicate publication or repeated Scholar page")
-            author["publications"][key] = paper
-        if not page.select_one("#gsc_bpf_more:not([disabled])"):
-            break
-        page = BeautifulSoup(fetch_page(scholar_id, len(author["publications"])), "html.parser")
+    # The metrics table covers the whole profile, even if only some papers are listed.
+    for row in page.select("tr.gsc_a_tr"):
+        paper = parse_publication(row, scholar_id)
+        key = paper["author_pub_id"]
+        if key in author["publications"]:
+            raise ValueError("Duplicate Scholar publication")
+        author["publications"][key] = paper
+    if not author["publications"]:
+        raise ValueError("No publications returned by Scholar. Refusing to replace the previous data.")
+    author["publications_complete"] = not page.select_one("#gsc_bpf_more:not([disabled])")
     author["updated"] = datetime.now(timezone.utc).isoformat()
     return author
 

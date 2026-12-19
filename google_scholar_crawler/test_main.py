@@ -2,7 +2,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import call, patch
+from unittest.mock import patch
 from urllib.error import HTTPError
 
 import main
@@ -23,11 +23,16 @@ def profile(total="1,234", more=False):
 
 
 class ScholarTests(unittest.TestCase):
-    @patch("main.fetch_page")
-    def test_profile_and_badge_use_all_time_count(self, fetch):
-        fetch.side_effect = [profile(more=True), profile().replace("paper", "other").replace(">12</a>", "></a>")]
+    @patch("main.urlopen")
+    def test_profile_and_badge_use_all_time_count(self, urlopen):
+        response = urlopen.return_value.__enter__.return_value
+        response.headers.get_content_charset.return_value = "iso-8859-1"
+        response.read.return_value = profile(more=True).replace(">12</a>", "></a>").encode("iso-8859-1")
         author = main.get_author("user")
-        self.assertEqual(fetch.call_args_list, [call("user", 0), call("user", 1)])
+        urlopen.assert_called_once()
+        self.assertEqual(urlopen.call_args.args[0].full_url,
+                         "https://scholar.google.com/citations?user=user&hl=en&pagesize=100")
+        self.assertFalse(author["publications_complete"])
         with tempfile.TemporaryDirectory() as tmp:
             main.write_results(author, Path(tmp))
             data = json.loads((Path(tmp) / "gs_data.json").read_text())
@@ -36,7 +41,7 @@ class ScholarTests(unittest.TestCase):
         self.assertEqual(data["citedby5y"], 456)
         self.assertEqual(badge, {"schemaVersion": 1, "label": "citations", "message": "1234"})
         self.assertEqual(data["publications"]["user:paper"]["bib"]["title"], "A & B")
-        self.assertEqual(data["publications"]["user:other"]["num_citations"], 0)
+        self.assertEqual(data["publications"]["user:paper"]["num_citations"], 0)
 
     @patch("main.fetch_page")
     def test_reject_incomplete_or_wrong_profiles(self, fetch):
@@ -46,17 +51,23 @@ class ScholarTests(unittest.TestCase):
                 fetch.return_value = html
                 main.get_author("user")
 
-    @patch("main.fetch_page", return_value=profile(more=True))
-    def test_stop_on_repeated_page(self, fetch):
+    @patch("main.fetch_page", return_value=profile() + profile().split("</table>", 1)[1])
+    def test_reject_duplicate_publications(self, fetch):
         with self.assertRaisesRegex(ValueError, "Duplicate"):
             main.get_author("user")
-        self.assertEqual(fetch.call_count, 2)
+        fetch.assert_called_once_with("user")
+
+    @patch("main.urlopen", side_effect=HTTPError("", 403, "Forbidden", {}, None))
+    def test_stop_on_forbidden(self, urlopen):
+        with self.assertRaises(HTTPError):
+            main.get_author("user")
+        urlopen.assert_called_once()
 
     @patch("main.time.sleep")
     @patch("main.urlopen")
     def test_retry_server_error_but_stop_on_rate_limit(self, urlopen, sleep):
         urlopen.side_effect = [HTTPError("", status, "", {}, None) for status in (503, 429)]
         with self.assertRaises(HTTPError) as error:
-            main.fetch_page("user", 0)
+            main.fetch_page("user")
         self.assertEqual(error.exception.code, 429)
         sleep.assert_called_once_with(5)
