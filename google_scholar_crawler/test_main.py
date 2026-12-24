@@ -95,6 +95,40 @@ class RefreshTests(unittest.TestCase):
         self.assertEqual(data["citedby"], 530)
         self.assertEqual(data["citedby_source"], "google_scholar")
         self.assertEqual(data["profile_updated"], data["updated"])
+        main.write_snapshot(data, self.snapshot)
+        self.assertEqual(json.loads(self.snapshot.read_text()), {
+            "scholar_id": "user", "updated": data["updated"], "citedby": 530,
+        })
+        badge.assert_not_called()
+
+    @patch("main.fetch_page", side_effect=HTTPError("", 429, "", {}, None))
+    @patch("main.badge_count", return_value=534)
+    def test_rate_limit_syncs_newer_direct_snapshot_once(self, badge, fetch):
+        previous = dict(self.profile, citedby=536, updated="2026-12-22T15:59:11+00:00")
+        self.previous.write_text(json.dumps(previous))
+        snapshot = {"scholar_id": "user", "citedby": 537, "updated": "2026-12-24T02:53:47+00:00"}
+        main.write_snapshot(snapshot, self.snapshot)
+        data = self.refresh()
+        self.assertEqual(data["citedby_source"], "google_scholar_snapshot")
+        self.assertEqual(data["citedby"], 537)
+        self.assertEqual(data["updated"], snapshot["updated"])
+        self.assertEqual(data["profile_updated"], previous["updated"])
+        self.assertEqual(data["publications"], previous["publications"])
+        main.write_results(data, self.previous.parent)
+        for cached in (534, 537):
+            badge.return_value = cached
+            with self.assertRaises(main.NoNewData):
+                self.refresh()
+            self.assertEqual(json.loads(self.previous.read_text()), data)
+        badge.return_value = 538
+        self.assertEqual(self.refresh()["citedby"], 538)
+
+    @patch("main.fetch_page", side_effect=TimeoutError)
+    @patch("main.badge_count")
+    def test_reject_snapshot_from_other_author(self, badge, fetch):
+        main.write_snapshot(dict(self.profile, scholar_id="someone_else"), self.snapshot)
+        with self.assertRaisesRegex(ValueError, "Snapshot belongs to a different"):
+            self.refresh()
         badge.assert_not_called()
 
     @patch("main.fetch_page", side_effect=TimeoutError)

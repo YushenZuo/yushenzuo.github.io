@@ -16,6 +16,10 @@ class ProfileUnavailable(ValueError):
     """Scholar did not return a public profile with its metrics table."""
 
 
+class NoNewData(ValueError):
+    """The cached total adds nothing to the last published result."""
+
+
 def fetch_page(scholar_id):
     # Scholar permits public profiles but excludes cstart pagination, even on page 1.
     query = urlencode(dict(user=scholar_id, hl="en", pagesize=100))
@@ -153,16 +157,25 @@ def refresh(scholar_id, previous_path, snapshot_path):
     if previous and previous.get("scholar_id") != scholar_id:
         raise ValueError("Previous data belongs to a different Scholar profile")
     snapshot = json.loads(snapshot_path.read_text(encoding="utf-8")) if snapshot_path.exists() else {}
+    if snapshot and snapshot.get("scholar_id", scholar_id) != scholar_id:
+        raise ValueError("Snapshot belongs to a different Scholar profile")
     count = badge_count(scholar_id)
     # A cached count has no measurement date. Only the direct profile can confirm a decrease.
     # Both files use UTC. An older build snapshot may predate a confirmed correction.
     latest = max((previous, snapshot), key=lambda data: data.get("updated", ""))
-    if count < latest.get("citedby", 0):
-        raise ValueError("Cached citation count is lower than a known count. Keeping previous data.")
+    source = "google_scholar_badge"
+    updated = datetime.now(timezone.utc).isoformat()
+    if count <= latest.get("citedby", -1):
+        # Only a dated, profile-matched direct reading can replace the published total.
+        if latest is snapshot and snapshot.get("scholar_id") == scholar_id and snapshot.get("updated"):
+            count, updated = snapshot["citedby"], snapshot["updated"]
+            source = "google_scholar_snapshot"
+        elif latest is previous or count < latest["citedby"]:
+            raise NoNewData(f"Cached total ({count}) is lower than or equal to the known total "
+                            f"({latest['citedby']}). Kept existing data and timestamps.")
     previous.setdefault("profile_updated", previous.get("updated"))
     previous.setdefault("publications", {})
-    previous.update(scholar_id=scholar_id, citedby=count, citedby_source="google_scholar_badge",
-                    updated=datetime.now(timezone.utc).isoformat())
+    previous.update(scholar_id=scholar_id, citedby=count, citedby_source=source, updated=updated)
     return previous
 
 
@@ -175,20 +188,30 @@ def write_results(author, directory):
 
 def write_snapshot(author, path):
     """Provide a dated fallback for Jekyll when the stats branch is stale or offline."""
-    snapshot = {key: author[key] for key in ("citedby", "updated")}
+    snapshot = {key: author[key] for key in ("scholar_id", "citedby", "updated")}
     path.write_text(json.dumps(snapshot, indent=2) + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":
     results = Path(__file__).resolve().parent / "results"
     snapshot = results.parent.parent / "_data" / "scholar.json"
-    profile = refresh(os.environ.get("GOOGLE_SCHOLAR_ID", "").strip(), results / "gs_data.json", snapshot)
-    write_results(profile, results)
-    if not os.environ.get("GITHUB_ACTIONS") and profile["citedby_source"] == "google_scholar":
-        write_snapshot(profile, snapshot)
-    summary = f"{profile['citedby']} citations via {profile['citedby_source']}"
-    if profile["citedby_source"] == "google_scholar_badge":
-        summary += " (cached for up to 7 days, per-paper records unchanged)"
+    try:
+        profile = refresh(os.environ.get("GOOGLE_SCHOLAR_ID", "").strip(), results / "gs_data.json", snapshot)
+    except NoNewData as exc:
+        summary = f"Scholar unavailable. {exc}"
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                print("publish=false", file=output)
+            print(f"::warning::{summary}")
+    else:
+        write_results(profile, results)
+        if not os.environ.get("GITHUB_ACTIONS") and profile["citedby_source"] == "google_scholar":
+            write_snapshot(profile, snapshot)
+        summary = f"{profile['citedby']} citations via {profile['citedby_source']}"
+        if profile["citedby_source"] == "google_scholar_badge":
+            summary += " (cached for up to 7 days, per-paper records unchanged)"
+        elif profile["citedby_source"] == "google_scholar_snapshot":
+            summary += f" (verified {profile['updated']}, per-paper records unchanged)"
     print(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as report:

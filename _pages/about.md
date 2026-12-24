@@ -41,7 +41,7 @@ I am actively seeking **Research Job & Internship** opportunities worldwide in v
 # 🔥 News
 - *2026.12*: &nbsp;🎉🎉 Our papers *Physics-Reinforced Distribution Matching Distillation for Autoregressive Video Generation* and *Latent Bridge Trajectory Distillation for 3D Super-Resolution* have been accepted at **ICLR 2027**.
 - *2026.11*: &nbsp;🎉🎉 We introduce <a href='https://arxiv.org/abs/2611.23803'>CoT-WAM</a>, which uses plan latents to connect vision-language models with world-action models for robot manipulation (<a href='https://github.com/jhz1192/CoT-WAM'>Code</a>).
-- *2026.11*: &nbsp;🎉🎉 Our paper <a href='https://arxiv.org/pdf/2608.18746'>Decision-Metric Alignment in Latent World Models: Diagnostics and Action-Conditioned Objectives for MPC Planning</a> has been accepted at **AAAI 2027**.
+- *2026.11*: &nbsp;🎉🎉 Our paper <a href='https://arxiv.org/pdf/2608.18746'>Decision-Metric Alignment in Latent World Models: Diagnostics and Action-Conditioned Objectives for MPC Planning</a> has been selected for an **oral presentation at AAAI 2027**.
 - *2026.10*: &nbsp;🎉🎉 I co-organized the <a href='https://physical-world-models.github.io/IROS2026/'>Physical World Models for Scaling Embodied AI</a> workshop at **IROS 2026**. We also hosted the <a href='https://physical-world-models.github.io/IROS2026/#competition'>WorldArena 2.0 Challenge</a>, with tracks on video quality, reinforcement learning environments, and real-world robot manipulation.
 - *2026.09*: &nbsp;🎉🎉 I co-organized the <a href='https://trustworthy-world-models.github.io/ECCV2026/'>Safe World Models for Trustworthy Embodied AI</a> workshop at **ECCV 2026**. We explored how world models can help robots anticipate hazards before acting and simulate rare scenarios for safety testing.
 - *2026.07*: &nbsp;🎉🎉 We release <a href='https://arxiv.org/pdf/2607.26694'>Visko Orbis 1.0</a>, a live model for real-time, interactive long-video generation. It supports text-to-video, image-to-video, video continuation, and in-generation prompt switching, delivering 4K video at 24 FPS while maintaining visual consistency over hour-long rollouts.
@@ -79,7 +79,7 @@ Jinhao Zhang, **Yushen Zuo**, Ke Rui, Weitao Zhou, Haibao Yu, Honglong Tian, Xia
 </div>
 </div>
 
-<div class='paper-box'><div class='paper-box-image'><div><div class="badge badge-aaai">AAAI 2027</div><img src='images/DA-LeWM.png' alt="Plan-Real Spearman compares how a latent world model and the environment rank candidate action sequences." width="100%"></div></div>
+<div class='paper-box'><div class='paper-box-image'><div><div class="badge badge-aaai">AAAI 2027 (Oral)</div><img src='images/DA-LeWM.png' alt="Plan-Real Spearman compares how a latent world model and the environment rank candidate action sequences." width="100%"></div></div>
 <div class='paper-box-text' markdown="1">
 
 [Decision-Metric Alignment in Latent World Models: Diagnostics and Action-Conditioned Objectives for MPC Planning](https://arxiv.org/pdf/2608.18746)

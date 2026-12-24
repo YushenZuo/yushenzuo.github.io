@@ -35,10 +35,12 @@ jobs:
             git show "origin/$branch:gs_data.json" > google_scholar_crawler/results/gs_data.json
           fi
       - name: Refresh Google Scholar citations
+        id: refresh
         env:
           GOOGLE_SCHOLAR_ID: ${{ secrets.GOOGLE_SCHOLAR_ID }}
         run: python google_scholar_crawler/main.py
       - name: Publish citation data
+        if: steps.refresh.outputs.publish != 'false'
         run: |
           branch=google-scholar-stats
           if git show-ref --verify --quiet "refs/remotes/origin/$branch"; then
